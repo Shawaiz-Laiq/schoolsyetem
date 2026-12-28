@@ -55,7 +55,8 @@ const clean = async ({ password, passwordHash, _id, ...body }) =>
   (password ? { ...body, passwordHash: await bcrypt.hash(String(password), 10) } : body);
 
 function crud(path, Model, readers, writers) {
-  r.get(path, only(...readers), wrap(async (req, res) => res.json(await Model.find().lean())));
+  // teacher ko CNIC aur certificate wali cheezein nahi milti
+  r.get(path, only(...readers), wrap(async (req, res) => res.json(await Model.find({}, req.user.role === "teacher" ? "student cls father mother phone address dob bform admitted deleted" : undefined).lean())));
   r.post(path, only(...writers), wrap(async (req, res) => {
     const doc = await Model.create(await clean(req.body));
     const { passwordHash, ...safe } = doc.toObject();
@@ -71,7 +72,7 @@ function crud(path, Model, readers, writers) {
     res.json({ ok: true });
   }));
 }
-crud("/students", Student, ["manager", "reception"], ["manager", "reception"]);
+crud("/students", Student, ["manager", "reception", "teacher"], ["manager", "reception"]);
 crud("/teachers", Teacher, ["manager", "reception"], ["manager"]);
 
 export default r;
