@@ -27,7 +27,7 @@ const Teacher = db.model("Teacher", new Schema({
 
 // Baaki sara data (attendance, fees, classes, exams...) key aur value ki shakal me
 const Store = db.model("Store", new Schema({ key: { ...need, unique: true }, value: String }));
-const TEACHER_KEYS = ["teacher2_attendance", "teacher2_marks", "teacher2_papers", "teacher2_sent", "teacher2_pcomplaints", "teacher2_messages", "school_onlinesub", "school_onlineexams", "school_examdesk", "school_bank"];
+const TEACHER_KEYS = ["teacher2_attendance", "teacher2_marks", "teacher2_papers", "teacher2_sent", "teacher2_pcomplaints", "teacher2_messages", "school_onlinesub", "school_online", "school_examdesk", "school_bank"];
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch((e) => (e.code === 11000 ? res.status(409).json({ error: "This ID or B-Form number already exists." }) : next(e)));
@@ -45,6 +45,61 @@ r.get("/health", async (req, res) => {
     res.status(500).json({ ok: false, reason: String(e.message).replace(/mongodb(\+srv)?:\/\/\S+/g, "[link hidden]") });
   }
 });
+
+// ---------- Student online exam ----------
+const Sub = db.model("Sub", new Schema({ examId: String, studentKey: String, data: Schema.Types.Mixed }).index({ examId: 1, studentKey: 1 }, { unique: true }));
+const list = async (key) => JSON.parse((await Store.findOne({ key }).lean())?.value || "[]");
+const examSecret = () => `${staffSecret()}:exam`;
+const ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+// website wale examPassword jaisa hi
+const examPassword = (examId, key) => {
+  let h = 2166136261;
+  for (const c of `${examId}|${key}|school`) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  let out = "";
+  for (let i = 0; i < 6; i++) { out += ALPHA[h % 31]; h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0; }
+  return out;
+};
+const examTries = new Map();
+const done = async (examId, key) => (await Sub.exists({ examId, studentKey: key })) || (await list("school_onlinesub")).some((x) => String(x.examId) === examId && x.studentKey === key);
+
+r.post("/exam-login", wrap(async (req, res) => {
+  const id = String(req.body.id || "").trim(), pw = String(req.body.password || "").trim().toUpperCase();
+  const tk = `${req.ip}:${id}`, t = examTries.get(tk) || { n: 0, until: 0 };
+  if (t.n >= 8 && Date.now() < t.until) return res.status(429).json({ error: "Too many attempts. Please wait 10 minutes." });
+  const no = () => { examTries.set(tk, { n: t.n + 1, until: Date.now() + 600000 }); res.status(401).json({ error: "Wrong ID or password." }); };
+  const s = await Student.findOne({ bform: id, deleted: { $ne: true } }).lean();
+  const exam = s && (await list("school_online")).find((e) => e.status === "live" && e.cls === s.cls && examPassword(e.id, s.bform) === pw);
+  if (!exam) return no();
+  if (await done(String(exam.id), s.bform)) return res.status(403).json({ error: `You have already submitted the ${exam.subject} paper.` });
+  const now = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Karachi" }); // "2026-12-28 14:05:09"
+  const [day, time] = now.split(" ");
+  const [h, m, sec] = time.split(":").map(Number);
+  const start = Number(exam.start.slice(0, 2)) * 3600 + Number(exam.start.slice(3, 5)) * 60;
+  const left = start + Number(exam.minutes) * 60 - (h * 3600 + m * 60 + sec);
+  if (exam.date !== day || h * 3600 + m * 60 + sec < start || left <= 0) return res.status(403).json({ error: `The ${exam.subject} exam is on ${exam.date} at ${exam.start} for ${exam.minutes} minutes.` });
+  res.json({
+    exam: { ...exam, questions: exam.questions.map(({ answer, ...q }) => q) }, // sahi jawab student ko nahi jata
+    student: { ...s, key: s.bform, name: s.student, roll: "-" }, seconds: left,
+    token: jwt.sign({ examId: String(exam.id), key: s.bform }, examSecret(), { expiresIn: left + 600 }),
+  });
+}));
+
+r.post("/exam-submit", wrap(async (req, res) => {
+  let who;
+  try { who = jwt.verify(req.body.token, examSecret()); } catch { return res.status(401).json({ error: "Exam time is over." }); }
+  const exam = (await list("school_online")).find((e) => String(e.id) === who.examId);
+  if (!exam) return res.status(404).json({ error: "Exam not found." });
+  if (await done(who.examId, who.key)) return res.json({ ok: true });
+  const answers = Object.fromEntries(Object.entries(req.body.answers || {}).filter(([, v]) => String(v).trim()));
+  const mcq = { got: 0, max: 0 };
+  exam.questions.forEach((q, i) => {
+    if (q.type !== "mcq") return;
+    mcq.max += Number(q.marks);
+    if (answers[i] === q.options[q.answer]) mcq.got += Number(q.marks);
+  });
+  await Sub.create({ examId: who.examId, studentKey: who.key, data: { id: Date.now(), examId: exam.id, studentKey: who.key, answers, at: new Date().toISOString(), mcq, written: {}, checked: !exam.questions.some((q) => q.type === "written") } });
+  res.json({ ok: true });
+}));
 
 r.post("/teacher-login", wrap(async (req, res) => {
   const t = await Teacher.findOne({ id: String(req.body.id || "").trim() }).select("+passwordHash");
@@ -87,7 +142,19 @@ function crud(path, Model, readers, writers) {
     res.json({ ok: true });
   }));
 }
-r.get("/store", only("manager", "reception", "teacher"), wrap(async (req, res) => res.json(await Store.find({}, "key value -_id").lean())));
+r.get("/store", only("manager", "reception", "teacher"), wrap(async (req, res) => {
+  const all = await Store.find({}, "key value -_id").lean();
+  // students ke jama kiye hue paper bhi shamil karo
+  const subs = await Sub.find().lean();
+  if (subs.length) {
+    let row = all.find((x) => x.key === "school_onlinesub");
+    if (!row) all.push((row = { key: "school_onlinesub", value: "[]" }));
+    const have = JSON.parse(row.value);
+    const seen = new Set(have.map((x) => `${x.examId}|${x.studentKey}`));
+    row.value = JSON.stringify([...have, ...subs.map((x) => x.data).filter((x) => !seen.has(`${x.examId}|${x.studentKey}`))]);
+  }
+  res.json(all);
+}));
 r.put("/store/:key", only("manager", "reception", "teacher"), wrap(async (req, res) => {
   const { key } = req.params;
   if (req.user.role === "teacher" && !TEACHER_KEYS.includes(key)) return res.status(403).json({ error: "Not allowed" });
