@@ -25,6 +25,10 @@ const Teacher = db.model("Teacher", new Schema({
   blocked: Boolean, attBlocked: Boolean, deleted: Boolean,
 }, { id: false, minimize: false }));
 
+// Baaki sara data (attendance, fees, classes, exams...) key aur value ki shakal me
+const Store = db.model("Store", new Schema({ key: { ...need, unique: true }, value: String }));
+const TEACHER_KEYS = ["teacher2_attendance", "teacher2_marks", "teacher2_papers", "teacher2_sent", "teacher2_pcomplaints", "teacher2_messages", "school_onlinesub", "school_onlineexams", "school_examdesk", "school_bank"];
+
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch((e) => (e.code === 11000 ? res.status(409).json({ error: "This ID or B-Form number already exists." }) : next(e)));
 export const staffSecret = () => `${process.env.JWT_SECRET}:staff`; // parent token yahan nahi chalta
@@ -83,6 +87,14 @@ function crud(path, Model, readers, writers) {
     res.json({ ok: true });
   }));
 }
+r.get("/store", only("manager", "reception", "teacher"), wrap(async (req, res) => res.json(await Store.find({}, "key value -_id").lean())));
+r.put("/store/:key", only("manager", "reception", "teacher"), wrap(async (req, res) => {
+  const { key } = req.params;
+  if (req.user.role === "teacher" && !TEACHER_KEYS.includes(key)) return res.status(403).json({ error: "Not allowed" });
+  await Store.updateOne({ key }, { value: String(req.body.value) }, { upsert: true });
+  res.json({ ok: true });
+}));
+
 crud("/students", Student, ["manager", "reception", "teacher"], ["manager", "reception"]);
 crud("/teachers", Teacher, ["manager", "reception"], ["manager"]);
 
