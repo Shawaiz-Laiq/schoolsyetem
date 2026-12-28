@@ -31,6 +31,17 @@ export const staffSecret = () => `${process.env.JWT_SECRET}:staff`; // parent to
 
 r.use((req, res, next) => (process.env.SCHOOL_MONGODB_URI ? next() : res.status(500).json({ error: "SCHOOL_MONGODB_URI is not set on the server." })));
 
+// browser me /api/school/health khol kar asli masla dekhen (password nahi dikhata)
+r.get("/health", async (req, res) => {
+  try {
+    if (db.readyState !== 1) await db.openUri(process.env.SCHOOL_MONGODB_URI, { serverSelectionTimeoutMS: 8000 });
+    await db.db.collection("teachers").findOne();
+    res.json({ ok: true, database: db.name });
+  } catch (e) {
+    res.status(500).json({ ok: false, reason: String(e.message).replace(/mongodb(\+srv)?:\/\/\S+/g, "[link hidden]") });
+  }
+});
+
 r.post("/teacher-login", wrap(async (req, res) => {
   const t = await Teacher.findOne({ id: String(req.body.id || "").trim() }).select("+passwordHash");
   const ok = t && !t.blocked && !t.deleted && (await bcrypt.compare(String(req.body.password || ""), t.passwordHash));
