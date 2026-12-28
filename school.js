@@ -14,7 +14,7 @@ const fields = (list) => Object.fromEntries(list.split(" ").map((k) => [k, text]
 
 const Student = db.model("Student", new Schema({
   student: need, cls: need, father: need, bform: { ...need, unique: true },
-  ...fields("mother cnic job phone parentEmail address dob disability school lastClass obtained total subjects reason guardianType guardian relation fatherCert motherCert admitted"),
+  ...fields("mother cnic job phone parentEmail address dob disability school lastClass obtained total subjects reason guardianType guardian relation fatherCert motherCert admitted promoted passedOut"),
   fatherDead: Boolean, motherDead: Boolean, deleted: Boolean,
 }));
 const Teacher = db.model("Teacher", new Schema({
