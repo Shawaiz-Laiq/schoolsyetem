@@ -81,6 +81,14 @@ export const Recheck = model("Recheck", new Schema({
   status: { type: String, default: "Pending" },
 }));
 
+// Parent ki bheji hui online fee (Manager bank me dekh kar verify karta hai)
+export const PayClaim = model("PayClaim", new Schema({
+  student: ref("Student"),
+  method: String, txn: String, amount: Number, items: [String],
+  status: { type: String, default: "Pending" },
+  date: { type: Date, default: Date.now },
+}));
+
 // Manager ne jo student ke parent ko bheja
 const ShareSchema = new Schema({ schoolKey: String, name: String, className: String, sentOn: Date, recheckOpen: Boolean, message: Schema.Types.Mixed, classTable: { type: Array, default: undefined }, admit: Schema.Types.Mixed, info: Schema.Types.Mixed, photo: String, progress: Schema.Types.Mixed, attendance: { type: Array, default: undefined }, examTable: { type: Array, default: undefined }, testTable: { type: Array, default: undefined }, monthlyTest: { type: Array, default: undefined }, exam: { type: Array, default: undefined }, online: { type: Array, default: undefined }, teachers: { type: Array, default: undefined }, fees: Schema.Types.Mixed });
 ShareSchema.index({ name: 1, className: 1 });

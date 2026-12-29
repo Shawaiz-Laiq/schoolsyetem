@@ -83,7 +83,7 @@ const mine = async (req, res, next) => {
 async function buildDashboard(student) {
   const sid = student._id;
 
-  const [parent, att, payments, timetable, exams, teachers, complaints, meetings, share, leaves] = await Promise.all([
+  const [parent, att, payments, timetable, exams, teachers, complaints, meetings, share, leaves, claims] = await Promise.all([
     M.Parent.findById(student.parent, "name").lean(),
     M.Attendance.aggregate([{ $match: { student: sid } }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
     M.Payment.find({ student: sid }).sort({ date: -1 }),
@@ -94,6 +94,7 @@ async function buildDashboard(student) {
     M.Meeting.find({ student: sid }).sort({ date: -1 }),
     M.Share.findOne(shareOf(student)).lean(),
     M.Leave.find({ student: sid }).sort({ _id: -1 }).limit(20).lean(),
+    M.PayClaim.find({ student: sid }).sort({ _id: -1 }).limit(10).lean(),
   ]);
 
   const count = (s) => att.find((a) => a._id === s)?.n || 0;
@@ -102,6 +103,7 @@ async function buildDashboard(student) {
   return {
     share: share || {},
     leaves,
+    claims,
     parent: parent?.name,
     student: { name: student.name, className: student.className },
     attendance: { present: count("present"), absent: count("absent"), leave: count("leave") },
@@ -143,6 +145,16 @@ r.get("/leaves/:studentId", auth, mine, wrap(async (req, res) => {
 
 const validLeave = (req, res, next) => (req.body.from && req.body.to && req.body.from <= req.body.to ? next() : res.status(400).json({ error: "The To date cannot be before the From date." }));
 r.post("/students/:studentId/leave", auth, mine, validLeave, create(M.Leave, ["from", "to", "reason"]));
+r.post("/students/:studentId/payclaims", auth, mine, wrap(async (req, res) => {
+  const txn = String(req.body.txn || "").trim().toUpperCase();
+  const amount = Number(req.body.amount);
+  const items = Array.isArray(req.body.items) ? req.body.items.map(String).slice(0, 60) : [];
+  if (txn.length < 4 || txn.length > 40 || !(amount > 0) || !items.length) return res.status(400).json({ error: "Enter a valid transaction ID." });
+  if (await M.PayClaim.exists({ student: req.student._id, status: "Pending" })) return res.status(409).json({ error: "A payment is already waiting for the school to check it." });
+  if (await M.PayClaim.exists({ txn, status: { $ne: "Rejected" } })) return res.status(409).json({ error: "This transaction ID has already been used." });
+  await M.PayClaim.create({ student: req.student._id, method: String(req.body.method || "").slice(0, 20), txn, amount, items });
+  res.status(201).json({ ok: true });
+}));
 r.post("/students/:studentId/recheck", auth, mine, recheckOpen, create(M.Recheck, ["subject", "reason"]));
 r.post("/students/:studentId/meetings", auth, mine, create(M.Meeting, ["teacher", "date", "time", "reason"]));
 r.post("/students/:studentId/complaints", auth, mine, create(M.Complaint, ["name", "text"], { by: "you" }));
@@ -151,7 +163,7 @@ r.post("/students/:studentId/complaints", auth, mine, create(M.Complaint, ["name
 // Send header:  x-admin-key: <ADMIN_KEY from .env>
 const COLLECTIONS = {
   attendance: M.Attendance, payments: M.Payment, exams: M.Exam, timetable: M.Timetable,
-  complaints: M.Complaint, meetings: M.Meeting, leaves: M.Leave, rechecks: M.Recheck, teachers: M.Teacher, students: M.Student,
+  complaints: M.Complaint, meetings: M.Meeting, leaves: M.Leave, rechecks: M.Recheck, payclaims: M.PayClaim, teachers: M.Teacher, students: M.Student,
 };
 r.use("/admin", (req, res, next) =>
   process.env.ADMIN_KEY && req.get("x-admin-key") === process.env.ADMIN_KEY
@@ -192,7 +204,7 @@ r.delete("/admin/parent-logins/:id", wrap(async (req, res) => {
   if (!parent) return res.status(404).json({ error: "Parent not found" });
   const kids = await M.Student.find({ parent: parent._id });
   const ids = kids.map((k) => k._id);
-  await Promise.all([M.Attendance, M.Payment, M.Complaint, M.Meeting, M.Leave, M.Recheck].map((Model) => Model.deleteMany({ student: { $in: ids } })));
+  await Promise.all([M.Attendance, M.Payment, M.Complaint, M.Meeting, M.Leave, M.Recheck, M.PayClaim].map((Model) => Model.deleteMany({ student: { $in: ids } })));
   if (kids.length) await M.Share.deleteMany({ $or: kids.map(shareOf) });
   await M.Student.deleteMany({ parent: parent._id });
   await parent.deleteOne();
@@ -239,7 +251,7 @@ r.get("/admin/:collection", wrap(async (req, res) => {
   if (!Model) return res.status(404).json({ error: "Unknown collection" });
   const filter = Object.fromEntries(Object.entries(req.query).filter(([, v]) => typeof v === "string"));
   const query = Model.find(filter).sort({ _id: -1 }).limit(200);
-  if (["leaves", "complaints", "meetings", "rechecks"].includes(req.params.collection)) query.populate("student", "name className schoolKey");
+  if (["leaves", "complaints", "meetings", "rechecks", "payclaims"].includes(req.params.collection)) query.populate("student", "name className schoolKey");
   res.json(await query);
 }));
 
