@@ -163,6 +163,44 @@ r.get("/store", only("manager", "reception", "teacher"), wrap(async (req, res) =
   }
   res.json(all);
 }));
+// Kisi aur ke save kiye hue data par sirf apni tabdeeli lagao
+const idOf = (x) => x?.id ?? (x?.examId && x?.studentKey ? `${x.examId}|${x.studentKey}` : x?.key);
+function apply(root, { path, value, del, front }, i = 0) {
+  if (i === path.length) return value;
+  const p = path[i], last = i === path.length - 1;
+  if (typeof p === "object") {
+    const list = Array.isArray(root) ? [...root] : [];
+    const n = list.findIndex((x) => String(idOf(x)) === p.id);
+    if (last && del) { if (n >= 0) list.splice(n, 1); }
+    else if (n >= 0) list[n] = apply(list[n], { path, value, del, front }, i + 1);
+    else if (last) front ? list.unshift(value) : list.push(value);
+    return list;
+  }
+  if (p === "__proto__") return root;
+  const obj = root && typeof root === "object" ? { ...root } : {};
+  if (last && del) delete obj[p];
+  else obj[p] = apply(obj[p], { path, value, del, front }, i + 1);
+  return obj;
+}
+r.patch("/store/:key", only("manager", "reception", "teacher"), wrap(async (req, res) => {
+  const { key } = req.params;
+  if (req.user.role === "teacher" && !TEACHER_KEYS.includes(key)) return res.status(403).json({ error: "Not allowed" });
+  if (!Array.isArray(req.body.ops)) return res.status(400).json({ error: "Bad request" });
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const row = await Store.findOne({ key }).lean();
+    let data = row ? JSON.parse(row.value) : undefined;
+    for (const op of req.body.ops) data = apply(data, op);
+    const value = JSON.stringify(data);
+    if (!row) {
+      try { await Store.create({ key, value }); return res.json({ ok: true }); }
+      catch (e) { if (e.code !== 11000) throw e; continue; }
+    }
+    // beech me kisi aur ne save kiya ho to dobara koshish
+    const done = await Store.updateOne({ key, value: row.value }, { value });
+    if (done.matchedCount) return res.json({ ok: true });
+  }
+  res.status(409).json({ error: "Busy, please save again" });
+}));
 r.put("/store/:key", only("manager", "reception", "teacher"), wrap(async (req, res) => {
   const { key } = req.params;
   if (req.user.role === "teacher" && !TEACHER_KEYS.includes(key)) return res.status(403).json({ error: "Not allowed" });
