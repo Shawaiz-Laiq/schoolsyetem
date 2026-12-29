@@ -198,7 +198,7 @@ r.delete("/admin/parent-logins/:id", wrap(async (req, res) => {
 
 // Manager: chuni hui cheezein bhejo. Jo nahi bheji wo purani hi rehti hain.
 r.put("/admin/share", wrap(async (req, res) => {
-  const FIELDS = ["attendance", "examTable", "testTable", "monthlyTest", "exam", "online", "recheckOpen", "classTable", "admit", "progress", "info", "photo", "teachers"];
+  const FIELDS = ["attendance", "examTable", "testTable", "monthlyTest", "exam", "online", "recheckOpen", "classTable", "admit", "progress", "info", "photo", "teachers", "fees"];
   const missing = [], ops = [];
   const list = (req.body.students || []).map((body) => ({ body, who: { name: String(body.name), className: String(body.className) } }));
   // Saare students ek hi query me check karo
@@ -220,7 +220,7 @@ r.put("/admin/share", wrap(async (req, res) => {
 // Manager: har student ke liye abhi kya ON hai (sirf naam, data nahi)
 // Ye "/admin/:collection" se upar rehna zaroori hai
 r.get("/admin/share", wrap(async (req, res) => {
-  const FIELDS = ["attendance", "examTable", "testTable", "monthlyTest", "exam", "online", "recheckOpen", "classTable", "admit", "progress", "info", "photo", "teachers"];
+  const FIELDS = ["attendance", "examTable", "testTable", "monthlyTest", "exam", "online", "recheckOpen", "classTable", "admit", "progress", "info", "photo", "teachers", "fees"];
   // Bara data (photo, attendance) download kiye baghair sirf ON/OFF nikalo
   const docs = await M.Share.aggregate([{ $project: { name: 1, className: 1, ...Object.fromEntries(FIELDS.map((f) => [f, { $and: [`$${f}`] }])) } }]);
   res.json(docs.map((d) => ({ name: d.name, className: d.className, on: FIELDS.filter((f) => d[f]) })));
