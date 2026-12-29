@@ -20,7 +20,7 @@ const Student = db.model("Student", new Schema({
 const Teacher = db.model("Teacher", new Schema({
   id: { ...need, unique: true }, name: need,
   passwordHash: { type: String, required: true, select: false },
-  ...fields("phone email qualification classTeacher reopen closed"),
+  ...fields("phone email qualification classTeacher reopen closed joined"),
   tt: { type: Schema.Types.Mixed, default: {} },
   blocked: Boolean, attBlocked: Boolean, deleted: Boolean,
 }, { id: false, minimize: false }));
