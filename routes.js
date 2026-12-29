@@ -230,6 +230,8 @@ r.put("/admin/share", wrap(async (req, res) => {
     FIELDS.filter((f) => f in body).forEach((f) => (body[f] === null ? (unset[f] = 1) : (set[f] = body[f])));
     const update = { $set: { ...set, sentOn: new Date() } };
     if (Object.keys(unset).length) update.$unset = unset;
+    // pichle 20 messages bhi rakho, naya sab se upar
+    if (body.message) update.$push = { messages: { $each: [body.message], $position: 0, $slice: 20 } };
     ops.push({ updateOne: { filter, update, upsert: true } });
   }
   if (ops.length) await M.Share.bulkWrite(ops); // sab ek saath save
