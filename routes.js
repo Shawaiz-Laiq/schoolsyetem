@@ -51,6 +51,7 @@ r.post("/auth/login", wrap(async (req, res) => {
     return res.status(401).json({ error: "Wrong login ID or password" });
   }
   attempts.delete(key);
+  await M.Parent.updateOne({ _id: parent._id }, { seenAt: new Date(), away: false });
 
   const students = await M.Student.find({ parent: parent._id }).select("name className parent schoolKey");
   // Dashboard login ke saath hi bhej do, taake app ko dobara request na karni pare
@@ -78,6 +79,14 @@ const mine = async (req, res, next) => {
     next(err);
   }
 };
+
+// Online status: parent app har 45 second me ping karti hai
+const seen = (away) => wrap(async (req, res) => {
+  await M.Parent.updateOne({ _id: req.parentId }, { seenAt: new Date(), away });
+  res.json({ ok: true });
+});
+r.post("/ping", auth, seen(false));
+r.post("/offline", auth, seen(true));
 
 // ---------- Parent app: everything the dashboard needs in one call ----------
 async function buildDashboard(student) {
@@ -187,6 +196,12 @@ r.post("/admin/parents", wrap(async (req, res) => {
 // Manager: parent IDs ki list (password ya hash kabhi nahi bheja jata)
 r.get("/admin/parent-logins", wrap(async (req, res) => {
   res.json(await M.Parent.find({}, "loginId name phone").sort({ loginId: 1 }));
+}));
+
+// Manager: kaun sa parent online hai aur aakhri baar kab tha
+r.get("/admin/parent-online", wrap(async (req, res) => {
+  const list = await M.Parent.find({}, "loginId name phone +seenAt +away").sort({ seenAt: -1 }).lean();
+  res.json(list.map((p) => ({ _id: p._id, loginId: p.loginId, name: p.name, phone: p.phone, seenAt: p.seenAt || null, online: !p.away && !!p.seenAt && Date.now() - p.seenAt < 150000 })));
 }));
 
 // Manager: naya password set karna

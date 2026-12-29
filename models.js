@@ -8,6 +8,8 @@ export const Parent = model("Parent", new Schema({
   email: String, // used later for password reset
   loginId: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false }, // never the plain password
+  seenAt: { type: Date, select: false }, // online status
+  away: { type: Boolean, select: false },
 }));
 const student = new Schema({ name: String, className: String, schoolKey: String, parent: ref("Parent") });
 student.index({ parent: 1 });

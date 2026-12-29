@@ -23,6 +23,7 @@ const Teacher = db.model("Teacher", new Schema({
   ...fields("phone email qualification classTeacher reopen closed joined"),
   tt: { type: Schema.Types.Mixed, default: {} },
   blocked: Boolean, attBlocked: Boolean, deleted: Boolean,
+  seenAt: { type: Date, select: false }, away: { type: Boolean, select: false }, // online status
 }, { id: false, minimize: false }));
 
 // Baaki sara data (attendance, fees, classes, exams...) key aur value ki shakal me
@@ -155,6 +156,7 @@ r.post("/teacher-login", wrap(async (req, res) => {
     return res.status(401).json({ error: "Wrong ID or password." });
   }
   teacherTries.delete(tk);
+  await Teacher.updateOne({ id: t.id }, { seenAt: new Date(), away: false });
   const { passwordHash, ...teacher } = t.toObject();
   res.json({ teacher, token: jwt.sign({ role: "teacher", id: t.id }, staffSecret(), { expiresIn: "12h" }) });
 }));
@@ -169,6 +171,20 @@ r.use((req, res, next) => {
   }
 });
 const only = (...roles) => (req, res, next) => (roles.includes(req.user.role) ? next() : res.status(403).json({ error: "Not allowed" }));
+
+// Online status: teacher ki app har 30 second me ping karti hai
+r.post("/ping", only("teacher"), wrap(async (req, res) => {
+  await Teacher.updateOne({ id: req.user.id }, { seenAt: new Date(), away: false });
+  res.json({ ok: true });
+}));
+r.post("/offline", only("teacher"), wrap(async (req, res) => {
+  await Teacher.updateOne({ id: req.user.id }, { seenAt: new Date(), away: true });
+  res.json({ ok: true });
+}));
+r.get("/online-teachers", only("manager"), wrap(async (req, res) => {
+  const list = await Teacher.find({}, "id +seenAt +away").lean();
+  res.json(list.map((t) => ({ id: t.id, seenAt: t.seenAt || null, online: !t.away && !!t.seenAt && Date.now() - t.seenAt < 150000 })));
+}));
 
 // Manager: exam me kaun hai, kisi ka paper rokna ya chalu karna
 r.get("/exam-live/:examId", only("manager"), wrap(async (req, res) => {
