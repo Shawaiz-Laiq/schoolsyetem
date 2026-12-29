@@ -32,6 +32,8 @@ r.post("/staff/login", wrap(async (req, res) => {
 
 // ---------- Login ----------
 // Parents cannot sign up. The school creates their login (see POST /api/admin/parents).
+// Har student ka apna data: schoolKey se, sirf naam se nahi
+const shareOf = (s) => (s.schoolKey ? { schoolKey: s.schoolKey } : { name: s.name, className: s.className, schoolKey: null });
 const attempts = new Map(); // simple protection: 5 wrong tries, then wait 15 minutes
 r.post("/auth/login", wrap(async (req, res) => {
   const loginId = String(req.body.loginId || "").toLowerCase().trim();
@@ -50,7 +52,7 @@ r.post("/auth/login", wrap(async (req, res) => {
   }
   attempts.delete(key);
 
-  const students = await M.Student.find({ parent: parent._id }).select("name className parent");
+  const students = await M.Student.find({ parent: parent._id }).select("name className parent schoolKey");
   // Dashboard login ke saath hi bhej do, taake app ko dobara request na karni pare
   const dashboard = students[0] ? await buildDashboard(students[0]).catch((e) => (console.error(e), null)) : null;
   const token = jwt.sign({ id: parent._id }, process.env.JWT_SECRET, { expiresIn: "12h" });
@@ -90,7 +92,7 @@ async function buildDashboard(student) {
     M.Teacher.find().sort({ name: 1 }),
     M.Complaint.find({ student: sid }).sort({ date: -1 }),
     M.Meeting.find({ student: sid }).sort({ date: -1 }),
-    M.Share.findOne({ name: student.name, className: student.className }).lean(),
+    M.Share.findOne(shareOf(student)).lean(),
     M.Leave.find({ student: sid }).sort({ _id: -1 }).limit(20).lean(),
   ]);
 
@@ -127,11 +129,11 @@ const create = (Model, fields, extra = {}) => wrap(async (req, res) => {
   res.status(201).json(doc);
 });
 r.get("/share/:studentId", auth, mine, wrap(async (req, res) => {
-  res.json((await M.Share.findOne({ name: req.student.name, className: req.student.className }).lean()) || {});
+  res.json((await M.Share.findOne(shareOf(req.student)).lean()) || {});
 }));
 
 const recheckOpen = wrap(async (req, res, next) => {
-  const doc = await M.Share.findOne({ name: req.student.name, className: req.student.className }).lean();
+  const doc = await M.Share.findOne(shareOf(req.student)).lean();
   if (!doc?.recheckOpen) return res.status(403).json({ error: "Paper rechecking is closed" });
   next();
 });
@@ -190,7 +192,7 @@ r.delete("/admin/parent-logins/:id", wrap(async (req, res) => {
   const kids = await M.Student.find({ parent: parent._id });
   const ids = kids.map((k) => k._id);
   await Promise.all([M.Attendance, M.Payment, M.Complaint, M.Meeting, M.Leave, M.Recheck].map((Model) => Model.deleteMany({ student: { $in: ids } })));
-  if (kids.length) await M.Share.deleteMany({ $or: kids.map((k) => ({ name: k.name, className: k.className })) });
+  if (kids.length) await M.Share.deleteMany({ $or: kids.map(shareOf) });
   await M.Student.deleteMany({ parent: parent._id });
   await parent.deleteOne();
   res.json({ ok: true });
@@ -202,16 +204,20 @@ r.put("/admin/share", wrap(async (req, res) => {
   const missing = [], ops = [];
   const list = (req.body.students || []).map((body) => ({ body, who: { name: String(body.name), className: String(body.className) } }));
   // Saare students ek hi query me check karo
-  const found = list.length ? await M.Student.find({ name: { $in: list.map((x) => x.who.name) } }, "name className").lean() : [];
-  const have = new Set(found.map((s) => JSON.stringify([s.name, s.className])));
+  const found = list.length ? await M.Student.find({ $or: [{ schoolKey: { $in: list.map((x) => String(x.body.schoolKey || "")).filter(Boolean) } }, { name: { $in: list.map((x) => x.who.name) } }] }, "name className schoolKey").lean() : [];
   for (const { body, who } of list) {
-    if (!have.has(JSON.stringify([who.name, who.className]))) { missing.push(`${who.name} (${who.className})`); continue; }
+    const id = String(body.schoolKey || "");
+    const linked = id && found.some((s) => s.schoolKey === id);
+    // Purana record (bina schoolKey): sirf tab, jab is naam aur class ka aik hi student ho
+    const old = found.filter((s) => !s.schoolKey && s.name === who.name && s.className === who.className);
+    if (!linked && old.length !== 1) { missing.push(`${who.name} (${who.className})`); continue; }
+    const filter = linked ? { schoolKey: id } : { ...who, schoolKey: null };
     // null ka matlab: parent app se hata do
-    const set = {}, unset = {};
+    const set = linked ? { ...who } : {}, unset = {};
     FIELDS.filter((f) => f in body).forEach((f) => (body[f] === null ? (unset[f] = 1) : (set[f] = body[f])));
     const update = { $set: { ...set, sentOn: new Date() } };
     if (Object.keys(unset).length) update.$unset = unset;
-    ops.push({ updateOne: { filter: who, update, upsert: true } });
+    ops.push({ updateOne: { filter, update, upsert: true } });
   }
   if (ops.length) await M.Share.bulkWrite(ops); // sab ek saath save
   res.json({ sent: ops.length, missing });
@@ -222,8 +228,8 @@ r.put("/admin/share", wrap(async (req, res) => {
 r.get("/admin/share", wrap(async (req, res) => {
   const FIELDS = ["attendance", "examTable", "testTable", "monthlyTest", "exam", "online", "recheckOpen", "classTable", "admit", "progress", "info", "photo", "teachers", "fees"];
   // Bara data (photo, attendance) download kiye baghair sirf ON/OFF nikalo
-  const docs = await M.Share.aggregate([{ $project: { name: 1, className: 1, ...Object.fromEntries(FIELDS.map((f) => [f, { $and: [`$${f}`] }])) } }]);
-  res.json(docs.map((d) => ({ name: d.name, className: d.className, on: FIELDS.filter((f) => d[f]) })));
+  const docs = await M.Share.aggregate([{ $project: { name: 1, className: 1, schoolKey: 1, ...Object.fromEntries(FIELDS.map((f) => [f, { $and: [`$${f}`] }])) } }]);
+  res.json(docs.map((d) => ({ schoolKey: d.schoolKey, name: d.name, className: d.className, on: FIELDS.filter((f) => d[f]) })));
 }));
 
 // Read records, e.g. GET /api/admin/complaints?by=you  (what parents submitted)
@@ -232,7 +238,7 @@ r.get("/admin/:collection", wrap(async (req, res) => {
   if (!Model) return res.status(404).json({ error: "Unknown collection" });
   const filter = Object.fromEntries(Object.entries(req.query).filter(([, v]) => typeof v === "string"));
   const query = Model.find(filter).sort({ _id: -1 }).limit(200);
-  if (["leaves", "complaints", "meetings", "rechecks"].includes(req.params.collection)) query.populate("student", "name className");
+  if (["leaves", "complaints", "meetings", "rechecks"].includes(req.params.collection)) query.populate("student", "name className schoolKey");
   res.json(await query);
 }));
 

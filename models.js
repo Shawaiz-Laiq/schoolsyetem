@@ -9,8 +9,9 @@ export const Parent = model("Parent", new Schema({
   loginId: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false }, // never the plain password
 }));
-const student = new Schema({ name: String, className: String, parent: ref("Parent") });
+const student = new Schema({ name: String, className: String, schoolKey: String, parent: ref("Parent") });
 student.index({ parent: 1 });
+student.index({ schoolKey: 1 });
 student.index({ name: 1, className: 1 });
 export const Student = model("Student", student);
 export const Teacher = model("Teacher", new Schema({ name: String, subject: String }));
@@ -80,6 +81,7 @@ export const Recheck = model("Recheck", new Schema({
 }));
 
 // Manager ne jo student ke parent ko bheja
-const ShareSchema = new Schema({ name: String, className: String, sentOn: Date, recheckOpen: Boolean, classTable: { type: Array, default: undefined }, admit: Schema.Types.Mixed, info: Schema.Types.Mixed, photo: String, progress: Schema.Types.Mixed, attendance: { type: Array, default: undefined }, examTable: { type: Array, default: undefined }, testTable: { type: Array, default: undefined }, monthlyTest: { type: Array, default: undefined }, exam: { type: Array, default: undefined }, online: { type: Array, default: undefined }, teachers: { type: Array, default: undefined }, fees: Schema.Types.Mixed });
+const ShareSchema = new Schema({ schoolKey: String, name: String, className: String, sentOn: Date, recheckOpen: Boolean, classTable: { type: Array, default: undefined }, admit: Schema.Types.Mixed, info: Schema.Types.Mixed, photo: String, progress: Schema.Types.Mixed, attendance: { type: Array, default: undefined }, examTable: { type: Array, default: undefined }, testTable: { type: Array, default: undefined }, monthlyTest: { type: Array, default: undefined }, exam: { type: Array, default: undefined }, online: { type: Array, default: undefined }, teachers: { type: Array, default: undefined }, fees: Schema.Types.Mixed });
 ShareSchema.index({ name: 1, className: 1 });
+ShareSchema.index({ schoolKey: 1 });
 export const Share = model("Share", ShareSchema);
