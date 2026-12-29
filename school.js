@@ -6,7 +6,7 @@ import mongoose from "mongoose";
 const { Schema } = mongoose;
 
 const db = mongoose.createConnection();
-if (process.env.SCHOOL_MONGODB_URI) db.openUri(process.env.SCHOOL_MONGODB_URI, { dbName: "school_main" }).catch((e) => console.error("School database:", e.message));
+if (process.env.SCHOOL_MONGODB_URI) db.openUri(process.env.SCHOOL_MONGODB_URI, { dbName: "school_new" }).catch((e) => console.error("School database:", e.message));
 
 const text = { type: String, default: "", trim: true };
 const need = { type: String, required: true, trim: true };
@@ -38,7 +38,7 @@ r.use((req, res, next) => (process.env.SCHOOL_MONGODB_URI ? next() : res.status(
 // browser me /api/school/health khol kar asli masla dekhen (password nahi dikhata)
 r.get("/health", async (req, res) => {
   try {
-    if (db.readyState !== 1) await db.openUri(process.env.SCHOOL_MONGODB_URI, { dbName: "school_main", serverSelectionTimeoutMS: 8000 });
+    if (db.readyState !== 1) await db.openUri(process.env.SCHOOL_MONGODB_URI, { dbName: "school_new", serverSelectionTimeoutMS: 8000 });
     await db.db.collection("teachers").findOne();
     res.json({ ok: true, database: db.name });
   } catch (e) {

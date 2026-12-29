@@ -183,6 +183,19 @@ r.patch("/admin/parent-logins/:id/password", wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Manager: parent ko delete karo, us ke bache aur un ka parent app wala data bhi
+r.delete("/admin/parent-logins/:id", wrap(async (req, res) => {
+  const parent = await M.Parent.findById(req.params.id);
+  if (!parent) return res.status(404).json({ error: "Parent not found" });
+  const kids = await M.Student.find({ parent: parent._id });
+  const ids = kids.map((k) => k._id);
+  await Promise.all([M.Attendance, M.Payment, M.Complaint, M.Meeting, M.Leave, M.Recheck].map((Model) => Model.deleteMany({ student: { $in: ids } })));
+  if (kids.length) await M.Share.deleteMany({ $or: kids.map((k) => ({ name: k.name, className: k.className })) });
+  await M.Student.deleteMany({ parent: parent._id });
+  await parent.deleteOne();
+  res.json({ ok: true });
+}));
+
 // Manager: chuni hui cheezein bhejo. Jo nahi bheji wo purani hi rehti hain.
 r.put("/admin/share", wrap(async (req, res) => {
   const FIELDS = ["attendance", "examTable", "testTable", "monthlyTest", "exam", "online", "recheckOpen", "classTable", "admit", "progress", "info", "photo"];
