@@ -232,7 +232,7 @@ r.get("/admin/:collection", wrap(async (req, res) => {
   if (!Model) return res.status(404).json({ error: "Unknown collection" });
   const filter = Object.fromEntries(Object.entries(req.query).filter(([, v]) => typeof v === "string"));
   const query = Model.find(filter).sort({ _id: -1 }).limit(200);
-  if (req.params.collection === "leaves") query.populate("student", "name className");
+  if (["leaves", "complaints", "meetings", "rechecks"].includes(req.params.collection)) query.populate("student", "name className");
   res.json(await query);
 }));
 

@@ -27,7 +27,7 @@ const Teacher = db.model("Teacher", new Schema({
 
 // Baaki sara data (attendance, fees, classes, exams...) key aur value ki shakal me
 const Store = db.model("Store", new Schema({ key: { ...need, unique: true }, value: String }));
-const TEACHER_KEYS = ["teacher2_attendance", "teacher2_marks", "teacher2_papers", "teacher2_sent", "teacher2_pcomplaints", "teacher2_messages", "school_onlinesub", "school_online", "school_examdesk", "school_bank"];
+const TEACHER_KEYS = ["teacher2_attendance", "teacher2_marks", "teacher2_papers", "teacher2_sent", "teacher2_pcomplaints", "teacher2_messages", "school_onlinesub", "school_online", "school_examdesk", "school_bank", "teacher2_progressReports"];
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch((e) => (e.code === 11000 ? res.status(409).json({ error: "This ID or B-Form number already exists." }) : next(e)));

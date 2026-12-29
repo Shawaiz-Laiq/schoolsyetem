@@ -11,6 +11,7 @@ if (!process.env.JWT_SECRET) {
 }
 
 const app = express();
+app.set("trust proxy", 1); // Vercel: har user ka apna IP
 const origins = [
   ...(process.env.CLIENT_ORIGIN || "http://localhost:5173,http://localhost:3000,http://localhost:3001").split(","),
   "https://localhost", // Android app (Capacitor)
