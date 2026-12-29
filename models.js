@@ -51,6 +51,7 @@ const ComplaintSchema = new Schema({
   text: { type: String, required: true },
   date: { type: Date, default: Date.now },
   status: { type: String, default: "Sent" },
+  reply: String, // teacher ka jawab (Manager bhejta hai)
 });
 ComplaintSchema.index({ student: 1, date: -1 });
 export const Complaint = model("Complaint", ComplaintSchema);
@@ -81,7 +82,7 @@ export const Recheck = model("Recheck", new Schema({
 }));
 
 // Manager ne jo student ke parent ko bheja
-const ShareSchema = new Schema({ schoolKey: String, name: String, className: String, sentOn: Date, recheckOpen: Boolean, classTable: { type: Array, default: undefined }, admit: Schema.Types.Mixed, info: Schema.Types.Mixed, photo: String, progress: Schema.Types.Mixed, attendance: { type: Array, default: undefined }, examTable: { type: Array, default: undefined }, testTable: { type: Array, default: undefined }, monthlyTest: { type: Array, default: undefined }, exam: { type: Array, default: undefined }, online: { type: Array, default: undefined }, teachers: { type: Array, default: undefined }, fees: Schema.Types.Mixed });
+const ShareSchema = new Schema({ schoolKey: String, name: String, className: String, sentOn: Date, recheckOpen: Boolean, message: Schema.Types.Mixed, classTable: { type: Array, default: undefined }, admit: Schema.Types.Mixed, info: Schema.Types.Mixed, photo: String, progress: Schema.Types.Mixed, attendance: { type: Array, default: undefined }, examTable: { type: Array, default: undefined }, testTable: { type: Array, default: undefined }, monthlyTest: { type: Array, default: undefined }, exam: { type: Array, default: undefined }, online: { type: Array, default: undefined }, teachers: { type: Array, default: undefined }, fees: Schema.Types.Mixed });
 ShareSchema.index({ name: 1, className: 1 });
 ShareSchema.index({ schoolKey: 1 });
 export const Share = model("Share", ShareSchema);

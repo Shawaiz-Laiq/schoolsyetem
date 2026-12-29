@@ -113,7 +113,7 @@ async function buildDashboard(student) {
     subjects: [...new Set(timetable.flatMap((t) => t.subjects))],
     exams: exams.map((e) => [e.subject, fmtLong(e.date), e.time]),
     teachers: teachers.map((t) => `${t.name} (${t.subject})`),
-    complaints: complaints.map((c) => ({ _id: c._id, by: c.by, name: c.name, date: fmt(c.date), text: c.text, status: c.status })),
+    complaints: complaints.map((c) => ({ _id: c._id, by: c.by, name: c.name, date: fmt(c.date), text: c.text, status: c.status, reply: c.reply })),
     payments: payments.map((p) => ({ _id: p._id, date: fmt(p.date), title: p.title, method: p.method, amount: p.amount, status: p.status })),
     meetings: meetings.map((m) => ({ _id: m._id, teacher: m.teacher, date: m.date, time: m.time, status: m.status })),
   };
@@ -141,7 +141,8 @@ r.get("/leaves/:studentId", auth, mine, wrap(async (req, res) => {
   res.json(await M.Leave.find({ student: req.student._id }).sort({ _id: -1 }).limit(20));
 }));
 
-r.post("/students/:studentId/leave", auth, mine, create(M.Leave, ["from", "to", "reason"]));
+const validLeave = (req, res, next) => (req.body.from && req.body.to && req.body.from <= req.body.to ? next() : res.status(400).json({ error: "The To date cannot be before the From date." }));
+r.post("/students/:studentId/leave", auth, mine, validLeave, create(M.Leave, ["from", "to", "reason"]));
 r.post("/students/:studentId/recheck", auth, mine, recheckOpen, create(M.Recheck, ["subject", "reason"]));
 r.post("/students/:studentId/meetings", auth, mine, create(M.Meeting, ["teacher", "date", "time", "reason"]));
 r.post("/students/:studentId/complaints", auth, mine, create(M.Complaint, ["name", "text"], { by: "you" }));
@@ -200,7 +201,7 @@ r.delete("/admin/parent-logins/:id", wrap(async (req, res) => {
 
 // Manager: chuni hui cheezein bhejo. Jo nahi bheji wo purani hi rehti hain.
 r.put("/admin/share", wrap(async (req, res) => {
-  const FIELDS = ["attendance", "examTable", "testTable", "monthlyTest", "exam", "online", "recheckOpen", "classTable", "admit", "progress", "info", "photo", "teachers", "fees"];
+  const FIELDS = ["attendance", "examTable", "testTable", "monthlyTest", "exam", "online", "recheckOpen", "classTable", "admit", "progress", "info", "photo", "teachers", "fees", "message"];
   const missing = [], ops = [];
   const list = (req.body.students || []).map((body) => ({ body, who: { name: String(body.name), className: String(body.className) } }));
   // Saare students ek hi query me check karo
@@ -226,7 +227,7 @@ r.put("/admin/share", wrap(async (req, res) => {
 // Manager: har student ke liye abhi kya ON hai (sirf naam, data nahi)
 // Ye "/admin/:collection" se upar rehna zaroori hai
 r.get("/admin/share", wrap(async (req, res) => {
-  const FIELDS = ["attendance", "examTable", "testTable", "monthlyTest", "exam", "online", "recheckOpen", "classTable", "admit", "progress", "info", "photo", "teachers", "fees"];
+  const FIELDS = ["attendance", "examTable", "testTable", "monthlyTest", "exam", "online", "recheckOpen", "classTable", "admit", "progress", "info", "photo", "teachers", "fees", "message"];
   // Bara data (photo, attendance) download kiye baghair sirf ON/OFF nikalo
   const docs = await M.Share.aggregate([{ $project: { name: 1, className: 1, schoolKey: 1, ...Object.fromEntries(FIELDS.map((f) => [f, { $and: [`$${f}`] }])) } }]);
   res.json(docs.map((d) => ({ schoolKey: d.schoolKey, name: d.name, className: d.className, on: FIELDS.filter((f) => d[f]) })));

@@ -29,6 +29,8 @@ const Teacher = db.model("Teacher", new Schema({
 const Store = db.model("Store", new Schema({ key: { ...need, unique: true }, value: String }));
 const TEACHER_KEYS = ["teacher2_attendance", "teacher2_marks", "teacher2_papers", "teacher2_sent", "teacher2_pcomplaints", "teacher2_messages", "school_onlinesub", "school_online", "school_examdesk", "school_bank", "teacher2_progressReports"];
 
+const TEACHER_HIDDEN = ["school_parents", "teacher2_payments", "teacher2_discounts", "teacher2_feeStructure", "teacher2_studentFeeSettings"];
+
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch((e) => (e.code === 11000 ? res.status(409).json({ error: "This ID or B-Form number already exists." }) : next(e)));
 export const staffSecret = () => `${process.env.JWT_SECRET}:staff`; // parent token yahan nahi chalta
@@ -52,9 +54,9 @@ const list = async (key) => JSON.parse((await Store.findOne({ key }).lean())?.va
 const examSecret = () => `${staffSecret()}:exam`;
 const ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 // website wale examPassword jaisa hi
-const examPassword = (examId, key) => {
+const examPassword = (examId, key, salt = "") => {
   let h = 2166136261;
-  for (const c of `${examId}|${key}|school`) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  for (const c of `${examId}|${key}|school${salt}`) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
   let out = "";
   for (let i = 0; i < 6; i++) { out += ALPHA[h % 31]; h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0; }
   return out;
@@ -76,7 +78,7 @@ r.post("/exam-login", wrap(async (req, res) => {
   const all = await list("school_online");
   const mine = all.filter((e) => e.status === "live" && e.cls === s.cls);
   if (!mine.length) return no(`No live exam in the database for class ${s.cls}. Exams saved: ${all.length}.`);
-  const exam = mine.find((e) => examPassword(e.id, s.key) === pw);
+  const exam = mine.find((e) => examPassword(e.id, s.key, e.salt) === pw);
   if (!exam) return no("The password does not match this student's live exam.");
   if (await done(String(exam.id), s.key)) return res.status(403).json({ error: `You have already submitted the ${exam.subject} paper.` });
   const now = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Karachi" }); // "2026-12-28 14:05:09"
@@ -85,8 +87,9 @@ r.post("/exam-login", wrap(async (req, res) => {
   const start = Number(exam.start.slice(0, 2)) * 3600 + Number(exam.start.slice(3, 5)) * 60;
   const left = start + Number(exam.minutes) * 60 - (h * 3600 + m * 60 + sec);
   if (exam.date !== day || h * 3600 + m * 60 + sec < start || left <= 0) return res.status(403).json({ error: `The ${exam.subject} exam is on ${exam.date} at ${exam.start} for ${exam.minutes} minutes.` });
+  const { salt, ...safe } = exam; // salt student ko kabhi nahi jata
   res.json({
-    exam: { ...exam, questions: exam.questions.map(({ answer, ...q }) => q) }, // sahi jawab student ko nahi jata
+    exam: { ...safe, questions: exam.questions.map(({ answer, ...q }) => q) }, // sahi jawab student ko nahi jata
     student: s, seconds: left,
     token: jwt.sign({ examId: String(exam.id), key: s.key }, examSecret(), { expiresIn: left + 600 }),
   });
@@ -109,10 +112,17 @@ r.post("/exam-submit", wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+const teacherTries = new Map(); // 5 ghalat koshish, phir 15 minute
 r.post("/teacher-login", wrap(async (req, res) => {
+  const tk = `${req.ip}:${String(req.body.id || "").trim()}`, rec = teacherTries.get(tk) || { n: 0, until: 0 };
+  if (rec.n >= 5 && Date.now() < rec.until) return res.status(429).json({ error: "Too many attempts. Please try again in 15 minutes." });
   const t = await Teacher.findOne({ id: String(req.body.id || "").trim() }).select("+passwordHash");
   const ok = t && !t.blocked && !t.deleted && (await bcrypt.compare(String(req.body.password || ""), t.passwordHash));
-  if (!ok) return res.status(401).json({ error: "Wrong ID or password." });
+  if (!ok) {
+    teacherTries.set(tk, { n: rec.n + 1, until: Date.now() + 15 * 60 * 1000 });
+    return res.status(401).json({ error: "Wrong ID or password." });
+  }
+  teacherTries.delete(tk);
   const { passwordHash, ...teacher } = t.toObject();
   res.json({ teacher, token: jwt.sign({ role: "teacher", id: t.id }, staffSecret(), { expiresIn: "12h" }) });
 }));
@@ -161,7 +171,8 @@ r.get("/store", only("manager", "reception", "teacher"), wrap(async (req, res) =
     const seen = new Set(have.map((x) => `${x.examId}|${x.studentKey}`));
     row.value = JSON.stringify([...have, ...subs.map((x) => x.data).filter((x) => !seen.has(`${x.examId}|${x.studentKey}`))]);
   }
-  res.json(all);
+  // teacher ko parents ka CNIC aur fees wala data nahi jata
+  res.json(req.user.role === "teacher" ? all.filter((x) => !TEACHER_HIDDEN.includes(x.key)) : all);
 }));
 // Kisi aur ke save kiye hue data par sirf apni tabdeeli lagao
 const idOf = (x) => x?.id ?? (x?.examId && x?.studentKey ? `${x.examId}|${x.studentKey}` : x?.key);
