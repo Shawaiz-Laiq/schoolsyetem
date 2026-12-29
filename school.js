@@ -67,14 +67,18 @@ r.post("/exam-login", wrap(async (req, res) => {
   const tk = `${req.ip}:${id}`, t = examTries.get(tk) || { n: 0, until: 0 };
   if (t.n >= 8 && Date.now() < t.until) return res.status(429).json({ error: "Too many attempts. Please wait 10 minutes." });
   const no = (why) => { examTries.set(tk, { n: t.n + 1, until: Date.now() + 600000 }); res.status(401).json({ error: why }); };
-  const s = await Student.findOne({ bform: id, deleted: { $ne: true } }).lean();
-  if (!s) return no(`ID ${id} is not in the school database. Only New Admission students are there.`);
+  let s = (await list("school_roster")).find((x) => String(x.id).toLowerCase() === id.toLowerCase());
+  if (!s) {
+    const a = await Student.findOne({ bform: id, deleted: { $ne: true } }).lean(); // abhi abhi admission hua ho
+    if (a) s = { key: a.bform, name: a.student, father: a.father, cls: a.cls, roll: "-" };
+  }
+  if (!s) return no(`ID ${id} is not in the school database. The Manager should log in once to upload the student list.`);
   const all = await list("school_online");
   const mine = all.filter((e) => e.status === "live" && e.cls === s.cls);
   if (!mine.length) return no(`No live exam in the database for class ${s.cls}. Exams saved: ${all.length}.`);
-  const exam = mine.find((e) => examPassword(e.id, s.bform) === pw);
+  const exam = mine.find((e) => examPassword(e.id, s.key) === pw);
   if (!exam) return no("The password does not match this student's live exam.");
-  if (await done(String(exam.id), s.bform)) return res.status(403).json({ error: `You have already submitted the ${exam.subject} paper.` });
+  if (await done(String(exam.id), s.key)) return res.status(403).json({ error: `You have already submitted the ${exam.subject} paper.` });
   const now = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Karachi" }); // "2026-12-28 14:05:09"
   const [day, time] = now.split(" ");
   const [h, m, sec] = time.split(":").map(Number);
@@ -83,8 +87,8 @@ r.post("/exam-login", wrap(async (req, res) => {
   if (exam.date !== day || h * 3600 + m * 60 + sec < start || left <= 0) return res.status(403).json({ error: `The ${exam.subject} exam is on ${exam.date} at ${exam.start} for ${exam.minutes} minutes.` });
   res.json({
     exam: { ...exam, questions: exam.questions.map(({ answer, ...q }) => q) }, // sahi jawab student ko nahi jata
-    student: { ...s, key: s.bform, name: s.student, roll: "-" }, seconds: left,
-    token: jwt.sign({ examId: String(exam.id), key: s.bform }, examSecret(), { expiresIn: left + 600 }),
+    student: s, seconds: left,
+    token: jwt.sign({ examId: String(exam.id), key: s.key }, examSecret(), { expiresIn: left + 600 }),
   });
 }));
 
