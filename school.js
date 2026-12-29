@@ -66,10 +66,14 @@ r.post("/exam-login", wrap(async (req, res) => {
   const id = String(req.body.id || "").trim(), pw = String(req.body.password || "").trim().toUpperCase();
   const tk = `${req.ip}:${id}`, t = examTries.get(tk) || { n: 0, until: 0 };
   if (t.n >= 8 && Date.now() < t.until) return res.status(429).json({ error: "Too many attempts. Please wait 10 minutes." });
-  const no = () => { examTries.set(tk, { n: t.n + 1, until: Date.now() + 600000 }); res.status(401).json({ error: "Wrong ID or password." }); };
+  const no = (why) => { examTries.set(tk, { n: t.n + 1, until: Date.now() + 600000 }); res.status(401).json({ error: why }); };
   const s = await Student.findOne({ bform: id, deleted: { $ne: true } }).lean();
-  const exam = s && (await list("school_online")).find((e) => e.status === "live" && e.cls === s.cls && examPassword(e.id, s.bform) === pw);
-  if (!exam) return no();
+  if (!s) return no(`ID ${id} is not in the school database. Only New Admission students are there.`);
+  const all = await list("school_online");
+  const mine = all.filter((e) => e.status === "live" && e.cls === s.cls);
+  if (!mine.length) return no(`No live exam in the database for class ${s.cls}. Exams saved: ${all.length}.`);
+  const exam = mine.find((e) => examPassword(e.id, s.bform) === pw);
+  if (!exam) return no("The password does not match this student's live exam.");
   if (await done(String(exam.id), s.bform)) return res.status(403).json({ error: `You have already submitted the ${exam.subject} paper.` });
   const now = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Karachi" }); // "2026-12-28 14:05:09"
   const [day, time] = now.split(" ");
