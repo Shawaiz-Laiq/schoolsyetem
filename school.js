@@ -64,6 +64,33 @@ const examPassword = (examId, key, salt = "") => {
 const examTries = new Map();
 const done = async (examId, key) => (await Sub.exists({ examId, studentKey: key })) || (await list("school_onlinesub")).some((x) => String(x.examId) === examId && x.studentKey === key);
 
+// Kaun paper de raha hai, Manager ne roka ya dobara waqt diya
+const Session = db.model("ExamSession", new Schema({
+  examId: String, studentKey: String, name: String, cls: String, roll: String,
+  blocked: Boolean, until: Date, endsAt: Date, seenAt: Date, draft: Schema.Types.Mixed,
+}).index({ examId: 1, studentKey: 1 }, { unique: true }));
+const stopped = (exam, s) => (!exam || exam.status !== "live" ? "The Manager has stopped this exam." : s?.blocked ? "The Manager has stopped your paper." : "");
+// bache hue second: Manager ka diya hua waqt, warna exam ka time
+function timeLeft(exam, s) {
+  if (s?.until && s.until > Date.now()) return Math.round((s.until - Date.now()) / 1000);
+  const [day, time] = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Karachi" }).split(" "); // "2026-12-28 14:05:09"
+  const [h, m, sec] = time.split(":").map(Number), now = h * 3600 + m * 60 + sec;
+  const start = Number(exam.start.slice(0, 2)) * 3600 + Number(exam.start.slice(3, 5)) * 60;
+  return exam.date === day && now >= start ? Math.max(0, start + Number(exam.minutes) * 60 - now) : 0;
+}
+const readToken = (token) => { try { return jwt.verify(token, examSecret()); } catch { return null; } };
+
+r.post("/exam-ping", wrap(async (req, res) => {
+  const who = readToken(req.body.token);
+  if (!who) return res.status(401).json({ error: "Please log in again." });
+  const exam = (await list("school_online")).find((e) => String(e.id) === who.examId);
+  const id = { examId: who.examId, studentKey: who.key };
+  const s = await Session.findOne(id).lean();
+  const stop = stopped(exam, s), seconds = stop ? 0 : timeLeft(exam, s);
+  await Session.updateOne(id, { seenAt: new Date(), ...(req.body.draft && { draft: req.body.draft }), ...(seconds > 0 && { endsAt: new Date(Date.now() + seconds * 1000) }) }, { upsert: true });
+  res.json({ stop, seconds });
+}));
+
 r.post("/exam-login", wrap(async (req, res) => {
   const id = String(req.body.id || "").trim(), pw = String(req.body.password || "").trim().toUpperCase();
   const tk = `${req.ip}:${id}`, t = examTries.get(tk) || { n: 0, until: 0 };
@@ -81,17 +108,17 @@ r.post("/exam-login", wrap(async (req, res) => {
   const exam = mine.find((e) => examPassword(e.id, s.key, e.salt) === pw);
   if (!exam) return no("The password does not match this student's live exam.");
   if (await done(String(exam.id), s.key)) return res.status(403).json({ error: `You have already submitted the ${exam.subject} paper.` });
-  const now = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Karachi" }); // "2026-12-28 14:05:09"
-  const [day, time] = now.split(" ");
-  const [h, m, sec] = time.split(":").map(Number);
-  const start = Number(exam.start.slice(0, 2)) * 3600 + Number(exam.start.slice(3, 5)) * 60;
-  const left = start + Number(exam.minutes) * 60 - (h * 3600 + m * 60 + sec);
-  if (exam.date !== day || h * 3600 + m * 60 + sec < start || left <= 0) return res.status(403).json({ error: `The ${exam.subject} exam is on ${exam.date} at ${exam.start} for ${exam.minutes} minutes.` });
+  const sid = { examId: String(exam.id), studentKey: s.key };
+  const session = await Session.findOne(sid).lean();
+  if (session?.blocked) return res.status(403).json({ error: "The Manager has stopped your paper. Ask the Manager to turn it on." });
+  const left = timeLeft(exam, session);
+  if (left <= 0) return res.status(403).json({ error: `The ${exam.subject} exam is on ${exam.date} at ${exam.start} for ${exam.minutes} minutes.` });
+  await Session.updateOne(sid, { name: s.name, cls: s.cls, roll: String(s.roll ?? ""), seenAt: new Date(), endsAt: new Date(Date.now() + left * 1000) }, { upsert: true });
   const { salt, ...safe } = exam; // salt student ko kabhi nahi jata
   res.json({
     exam: { ...safe, questions: exam.questions.map(({ answer, ...q }) => q) }, // sahi jawab student ko nahi jata
-    student: s, seconds: left,
-    token: jwt.sign({ examId: String(exam.id), key: s.key }, examSecret(), { expiresIn: left + 600 }),
+    student: s, seconds: left, draft: session?.draft || null,
+    token: jwt.sign({ examId: String(exam.id), key: s.key }, examSecret(), { expiresIn: "12h" }),
   });
 }));
 
@@ -101,6 +128,11 @@ r.post("/exam-submit", wrap(async (req, res) => {
   const exam = (await list("school_online")).find((e) => String(e.id) === who.examId);
   if (!exam) return res.status(404).json({ error: "Exam not found." });
   if (await done(who.examId, who.key)) return res.json({ ok: true });
+  const id = { examId: who.examId, studentKey: who.key };
+  const session = await Session.findOne(id).lean();
+  const stop = stopped(exam, session);
+  if (stop) return res.status(423).json({ error: stop });
+  if (session?.endsAt && Date.now() > session.endsAt.getTime() + 600000) return res.status(401).json({ error: "Exam time is over." });
   const answers = Object.fromEntries(Object.entries(req.body.answers || {}).filter(([, v]) => String(v).trim()));
   const mcq = { got: 0, max: 0 };
   exam.questions.forEach((q, i) => {
@@ -137,6 +169,27 @@ r.use((req, res, next) => {
   }
 });
 const only = (...roles) => (req, res, next) => (roles.includes(req.user.role) ? next() : res.status(403).json({ error: "Not allowed" }));
+
+// Manager: exam me kaun hai, kisi ka paper rokna ya chalu karna
+r.get("/exam-live/:examId", only("manager"), wrap(async (req, res) => {
+  const examId = String(req.params.examId);
+  const [sessions, subs] = await Promise.all([Session.find({ examId }).lean(), Sub.find({ examId }, "studentKey").lean()]);
+  const sent = new Set([...subs.map((x) => x.studentKey), ...(await list("school_onlinesub")).filter((x) => String(x.examId) === examId).map((x) => x.studentKey)]);
+  const rows = Object.fromEntries(sessions.map((s) => [s.studentKey, {
+    blocked: !!s.blocked, online: !!s.seenAt && Date.now() - s.seenAt < 30000, started: !!s.seenAt,
+    attempted: Object.values(s.draft?.saved || {}).filter(Boolean).length,
+  }]));
+  sent.forEach((k) => { rows[k] = { ...rows[k], submitted: true }; });
+  res.json(rows);
+}));
+r.post("/exam-live", only("manager"), wrap(async (req, res) => {
+  const examId = String(req.body.examId || ""), studentKey = String(req.body.studentKey || "");
+  const minutes = Math.min(300, Math.floor(Number(req.body.minutes)));
+  if (!examId || !studentKey) return res.status(400).json({ error: "Bad request" });
+  if (!req.body.stop && !(minutes > 0)) return res.status(400).json({ error: "Enter the minutes." });
+  await Session.updateOne({ examId, studentKey }, req.body.stop ? { blocked: true } : { blocked: false, until: new Date(Date.now() + minutes * 60000) }, { upsert: true });
+  res.json({ ok: true });
+}));
 
 // password kabhi seedha save nahi hota
 const clean = async ({ password, passwordHash, _id, ...body }) =>
