@@ -95,7 +95,8 @@ export const PayClaim = model("PayClaim", new Schema({
 export const AccountRequest = model("AccountRequest", new Schema({
   type: { type: String, enum: ["password", "details"], required: true },
   parent: { type: Schema.Types.ObjectId, ref: "Parent" },
-  pid: String, parentName: String, students: String, email: String,
+  pid: String, parentName: String, students: String, email: String, cnic: String,
+  target: String, // details: "parent" ya "student"
   passwordHash: { type: String, select: false }, // naya password sirf hash me, Manager bhi nahi dekh sakta
   changes: Schema.Types.Mixed,
   status: { type: String, default: "Pending" },

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
+import { randomInt } from "crypto";
 import jwt from "jsonwebtoken";
 import * as M from "./models.js";
 import { staffSecret } from "./school.js";
@@ -270,6 +271,7 @@ r.get("/admin/account-requests", wrap(async (req, res) => {
 r.patch("/admin/account-requests/:id", wrap(async (req, res) => {
   const item = await M.AccountRequest.findById(req.params.id).select("+passwordHash");
   if (!item || item.status !== "Pending") return res.status(404).json({ error: "Request not found or already closed." });
+  let tempPassword;
 
   if (req.body.status === "Rejected") {
     item.status = "Rejected";
@@ -279,19 +281,21 @@ r.patch("/admin/account-requests/:id", wrap(async (req, res) => {
       : await M.Parent.findById(item.parent);
     if (!parent) return res.status(404).json({ error: "Parent ID not found." });
     if (item.type === "password") {
-      await M.Parent.updateOne({ _id: parent._id }, { passwordHash: item.passwordHash });
+      // parent ne password nahi likha to naya banao (sirf aik dafa Manager ko milta hai)
+      if (!item.passwordHash) tempPassword = Array.from({ length: 10 }, () => "abcdefghjkmnpqrstuvwxyz23456789"[randomInt(31)]).join("");
+      await M.Parent.updateOne({ _id: parent._id }, { passwordHash: item.passwordHash || (await bcrypt.hash(tempPassword, 10)) });
       item.pid = parent.loginId;
       item.parent = parent._id;
-    } else {
-      const c = item.changes || {};
-      const set = Object.fromEntries([["name", c.parentName], ["phone", c.phone], ["email", c.email]].filter(([, v]) => v));
+    } else if (item.target === "parent") {
+      const KEYS = { "Father name": "name", "Phone number": "phone", Email: "email" };
+      const set = Object.fromEntries((item.changes || []).filter((c) => KEYS[c.field]).map((c) => [KEYS[c.field], c.new]));
       await M.Parent.updateOne({ _id: parent._id }, set);
     }
     item.status = "Done";
   }
   item.passwordHash = undefined;
   await item.save();
-  res.json({ ok: true, pid: item.pid });
+  res.json({ ok: true, pid: item.pid, tempPassword });
 }));
 
 // Read records, e.g. GET /api/admin/complaints?by=you  (what parents submitted)
