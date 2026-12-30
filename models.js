@@ -101,6 +101,7 @@ export const AccountRequest = model("AccountRequest", new Schema({
   changes: Schema.Types.Mixed,
   status: { type: String, default: "Pending" },
   mailedAt: Date,
+  mailCount: Number,
   date: { type: Date, default: Date.now },
 }));
 
