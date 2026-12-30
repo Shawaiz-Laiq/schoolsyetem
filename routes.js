@@ -262,6 +262,38 @@ r.get("/admin/share", wrap(async (req, res) => {
   res.json(docs.map((d) => ({ schoolKey: d.schoolKey, name: d.name, className: d.className, on: FIELDS.filter((f) => d[f]) })));
 }));
 
+// Parent ki password / details requests ("/admin/:collection" se upar rehna zaroori hai)
+r.get("/admin/account-requests", wrap(async (req, res) => {
+  res.json(await M.AccountRequest.find().sort({ _id: -1 }).limit(100));
+}));
+
+r.patch("/admin/account-requests/:id", wrap(async (req, res) => {
+  const item = await M.AccountRequest.findById(req.params.id).select("+passwordHash");
+  if (!item || item.status !== "Pending") return res.status(404).json({ error: "Request not found or already closed." });
+
+  if (req.body.status === "Rejected") {
+    item.status = "Rejected";
+  } else {
+    const parent = item.type === "password"
+      ? await M.Parent.findOne({ loginId: String(req.body.pid || "").toLowerCase().trim() })
+      : await M.Parent.findById(item.parent);
+    if (!parent) return res.status(404).json({ error: "Parent ID not found." });
+    if (item.type === "password") {
+      await M.Parent.updateOne({ _id: parent._id }, { passwordHash: item.passwordHash });
+      item.pid = parent.loginId;
+      item.parent = parent._id;
+    } else {
+      const c = item.changes || {};
+      const set = Object.fromEntries([["name", c.parentName], ["phone", c.phone], ["email", c.email]].filter(([, v]) => v));
+      await M.Parent.updateOne({ _id: parent._id }, set);
+    }
+    item.status = "Done";
+  }
+  item.passwordHash = undefined;
+  await item.save();
+  res.json({ ok: true, pid: item.pid });
+}));
+
 // Read records, e.g. GET /api/admin/complaints?by=you  (what parents submitted)
 r.get("/admin/:collection", wrap(async (req, res) => {
   const Model = COLLECTIONS[req.params.collection];

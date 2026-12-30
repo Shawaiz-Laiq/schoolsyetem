@@ -91,6 +91,17 @@ export const PayClaim = model("PayClaim", new Schema({
   date: { type: Date, default: Date.now },
 }));
 
+// Parent ki request: password reset ya details change (Manager dekhta hai)
+export const AccountRequest = model("AccountRequest", new Schema({
+  type: { type: String, enum: ["password", "details"], required: true },
+  parent: { type: Schema.Types.ObjectId, ref: "Parent" },
+  pid: String, parentName: String, students: String, email: String,
+  passwordHash: { type: String, select: false }, // naya password sirf hash me, Manager bhi nahi dekh sakta
+  changes: Schema.Types.Mixed,
+  status: { type: String, default: "Pending" },
+  date: { type: Date, default: Date.now },
+}));
+
 // Manager ne jo student ke parent ko bheja
 const ShareSchema = new Schema({ schoolKey: String, name: String, className: String, sentOn: Date, recheckOpen: Boolean, message: Schema.Types.Mixed, messages: { type: Array, default: undefined }, classTable: { type: Array, default: undefined }, admit: Schema.Types.Mixed, info: Schema.Types.Mixed, photo: String, progress: Schema.Types.Mixed, attendance: { type: Array, default: undefined }, examTable: { type: Array, default: undefined }, testTable: { type: Array, default: undefined }, monthlyTest: { type: Array, default: undefined }, exam: { type: Array, default: undefined }, online: { type: Array, default: undefined }, teachers: { type: Array, default: undefined }, fees: Schema.Types.Mixed });
 ShareSchema.index({ name: 1, className: 1 });
