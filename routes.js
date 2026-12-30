@@ -4,7 +4,7 @@ import { randomInt } from "crypto";
 import jwt from "jsonwebtoken";
 import * as M from "./models.js";
 import { staffSecret } from "./school.js";
-import { changeDetails, sendMail } from "./details.js";
+import { changeDetails } from "./details.js";
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -298,12 +298,10 @@ r.patch("/admin/account-requests/:id", wrap(async (req, res) => {
   res.json({ ok: true, pid: item.pid, tempPassword });
 }));
 
-// Manager: request wale parent ko app ke andar se mail (ye bhi "/admin/:collection" se upar)
+// Manager: mail bhej di, ye yaad rakho (ye bhi "/admin/:collection" se upar)
 r.post("/admin/account-requests/:id/mail", wrap(async (req, res) => {
   const item = await M.AccountRequest.findById(req.params.id);
   if (!item || item.status !== "Done") return res.status(404).json({ error: "Change the details first." });
-  try { await sendMail(req.body); }
-  catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); throw e; }
   item.mailedAt = new Date();
   await item.save();
   res.json({ ok: true });

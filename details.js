@@ -1,9 +1,7 @@
-// Manager ke "Change details" aur "Send mail" ka kaam
-import nodemailer from "nodemailer";
+// Manager ke "Change details" ka kaam
 import * as M from "./models.js";
 import { Student, Store } from "./school.js";
 
-const MAIL_USER = process.env.MAIL_USER || "creater.4555@gmail.com";
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
 const CNIC = /^\d{5}-\d{7}-\d$/;
 
@@ -92,24 +90,4 @@ export async function changeDetails(item) {
   if (next.parentEmail) account.email = next.parentEmail;
   if (Object.keys(account).length) await M.Parent.updateOne({ _id: parent._id }, account);
   if (next.student) await M.Student.updateOne({ parent: parent._id, schoolKey: one[0].bform }, { name: next.student });
-}
-
-let transport;
-export async function sendMail({ to, subject, body }) {
-  to = String(to || "").trim();
-  subject = String(subject || "").replace(/[\r\n]+/g, " ").trim().slice(0, 200);
-  body = String(body || "").trim().slice(0, 10000);
-  if (!EMAIL.test(to)) throw bad("Write one correct email address in To.", 400);
-  if (!subject || !body) throw bad("Subject and message cannot be empty.", 400);
-  if (!process.env.MAIL_PASS) throw bad("MAIL_PASS is not set on the server.", 500);
-  transport ||= nodemailer.createTransport({
-    host: "smtp.gmail.com", port: 465, secure: true,
-    auth: { user: MAIL_USER, pass: process.env.MAIL_PASS.replace(/\s/g, "") },
-  });
-  try {
-    await transport.sendMail({ from: { name: "School Manager", address: MAIL_USER }, to, subject, text: body });
-  } catch (e) {
-    console.error("Mail:", e.message);
-    throw bad(e.code === "EAUTH" ? "Gmail did not accept the app password. Check MAIL_PASS." : "Mail could not be sent. Please try again.", 502);
-  }
 }
