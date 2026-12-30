@@ -100,6 +100,7 @@ export const AccountRequest = model("AccountRequest", new Schema({
   passwordHash: { type: String, select: false }, // naya password sirf hash me, Manager bhi nahi dekh sakta
   changes: Schema.Types.Mixed,
   status: { type: String, default: "Pending" },
+  mailedAt: Date,
   date: { type: Date, default: Date.now },
 }));
 

@@ -12,7 +12,7 @@ const text = { type: String, default: "", trim: true };
 const need = { type: String, required: true, trim: true };
 const fields = (list) => Object.fromEntries(list.split(" ").map((k) => [k, text]));
 
-const Student = db.model("Student", new Schema({
+export const Student = db.model("Student", new Schema({
   student: need, cls: need, father: need, bform: { ...need, unique: true },
   ...fields("mother cnic job phone parentEmail address dob disability school lastClass obtained total subjects reason guardianType guardian relation fatherCert motherCert admitted promoted passedOut"),
   fatherDead: Boolean, motherDead: Boolean, deleted: Boolean,
@@ -27,7 +27,7 @@ const Teacher = db.model("Teacher", new Schema({
 }, { id: false, minimize: false }));
 
 // Baaki sara data (attendance, fees, classes, exams...) key aur value ki shakal me
-const Store = db.model("Store", new Schema({ key: { ...need, unique: true }, value: String }));
+export const Store = db.model("Store", new Schema({ key: { ...need, unique: true }, value: String }));
 const TEACHER_KEYS = ["teacher2_attendance", "teacher2_marks", "teacher2_papers", "teacher2_sent", "teacher2_pcomplaints", "teacher2_messages", "school_onlinesub", "school_online", "school_examdesk", "school_bank", "teacher2_progressReports"];
 
 const TEACHER_HIDDEN = ["school_parents", "teacher2_payments", "teacher2_discounts", "teacher2_feeStructure", "teacher2_studentFeeSettings"];

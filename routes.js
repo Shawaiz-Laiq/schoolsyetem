@@ -4,6 +4,7 @@ import { randomInt } from "crypto";
 import jwt from "jsonwebtoken";
 import * as M from "./models.js";
 import { staffSecret } from "./school.js";
+import { changeDetails, sendMail } from "./details.js";
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -286,16 +287,26 @@ r.patch("/admin/account-requests/:id", wrap(async (req, res) => {
       await M.Parent.updateOne({ _id: parent._id }, { passwordHash: item.passwordHash || (await bcrypt.hash(tempPassword, 10)) });
       item.pid = parent.loginId;
       item.parent = parent._id;
-    } else if (item.target === "parent") {
-      const KEYS = { "Father name": "name", "Phone number": "phone", Email: "email" };
-      const set = Object.fromEntries((item.changes || []).filter((c) => KEYS[c.field]).map((c) => [KEYS[c.field], c.new]));
-      await M.Parent.updateOne({ _id: parent._id }, set);
+    } else {
+      try { await changeDetails(item); }
+      catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); throw e; }
     }
     item.status = "Done";
   }
   item.passwordHash = undefined;
   await item.save();
   res.json({ ok: true, pid: item.pid, tempPassword });
+}));
+
+// Manager: request wale parent ko app ke andar se mail (ye bhi "/admin/:collection" se upar)
+r.post("/admin/account-requests/:id/mail", wrap(async (req, res) => {
+  const item = await M.AccountRequest.findById(req.params.id);
+  if (!item || item.status !== "Done") return res.status(404).json({ error: "Change the details first." });
+  try { await sendMail(req.body); }
+  catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); throw e; }
+  item.mailedAt = new Date();
+  await item.save();
+  res.json({ ok: true });
 }));
 
 // Read records, e.g. GET /api/admin/complaints?by=you  (what parents submitted)
